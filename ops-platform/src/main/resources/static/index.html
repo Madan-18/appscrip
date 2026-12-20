@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-Time Operations Platform</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">OPS</div>
+        <div>
+          <h1>Real-Time Operations Platform</h1>
+          <p class="subtitle">
+            Fleet Telemetry · Rules Engine · Incident Management
+          </p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div id="connBadge" class="conn-badge connecting">
+          <span class="dot"></span>
+          <span id="connLabel">CONNECTING</span>
+        </div>
+        <button
+          class="btn btn-secondary"
+          id="refreshBtn"
+          title="Refresh snapshots"
+        >
+          Refresh
+        </button>
+        <button class="btn btn-primary" id="injectEventBtn">
+          + Send Test Event
+        </button>
+      </div>
+    </header>
+
+    <div id="offlineBanner" class="banner banner-warning hidden">
+      Connection interrupted — displaying last cached operational state and
+      retrying automatically.
+      <span id="lastSyncText"></span>
+    </div>
+
+    <main class="container">
+      <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card">
+          <span class="kpi-label">Devices Online</span>
+          <span class="kpi-value" id="kpiOnline">0 / 0</span>
+          <span class="kpi-meta" id="kpiOfflineMeta">0 offline</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Active Incidents</span>
+          <span class="kpi-value accent-danger" id="kpiActiveIncidents">0</span>
+          <span class="kpi-meta" id="kpiIncidentMeta">0 open · 0 ack</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Events (Last Min)</span>
+          <span class="kpi-value accent-info" id="kpiEventsMin">0</span>
+          <span class="kpi-meta" id="kpiEventsTotal"
+            >0 total · 0 out-of-order</span
+          >
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Duplicates / Invalid</span>
+          <span class="kpi-value accent-warn" id="kpiDupInvalid">0 / 0</span>
+          <span class="kpi-meta" id="kpiRateLimit">0 rate-limited</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Pipeline Queue / DLQ</span>
+          <span class="kpi-value" id="kpiQueue">0</span>
+          <span class="kpi-meta" id="kpiPipelineMeta">0 pending · 0 DLQ</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Notification Outbox</span>
+          <span class="kpi-value" id="kpiNotifications">0</span>
+          <span class="kpi-meta" id="kpiNotifyMeta">0 retrying · 0 DLQ</span>
+        </div>
+      </section>
+
+      <nav class="tabs">
+        <button class="tab active" data-tab="overview">
+          Overview &amp; Live Feed
+        </button>
+        <button class="tab" data-tab="incidents">
+          Incidents <span class="tab-pill" id="tabIncidentCount">0</span>
+        </button>
+        <button class="tab" data-tab="rules">Rules</button>
+        <button class="tab" data-tab="evaluations">Rule Investigation</button>
+        <button class="tab" data-tab="notifications">
+          Notifications Outbox
+        </button>
+      </nav>
+
+      <!-- OVERVIEW TAB -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="grid-two">
+          <div class="card">
+            <div class="card-header">
+              <h2>Registered Devices</h2>
+              <span class="muted" id="deviceCountLabel">0 devices</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Location</th>
+                    <th>Status</th>
+                    <th>Last Event</th>
+                    <th>Count</th>
+                  </tr>
+                </thead>
+                <tbody id="devicesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Recent Activity</h2>
+              <span class="muted">System &amp; operator audit trail</span>
+            </div>
+            <ul class="activity-list" id="activityList"></ul>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-header">
+            <h2>Live Event Stream</h2>
+            <div class="inline-controls">
+              <input
+                type="text"
+                id="eventDeviceFilter"
+                placeholder="Filter deviceId..."
+              />
+              <input
+                type="text"
+                id="eventTypeFilter"
+                placeholder="Filter event type..."
+              />
+              <button
+                class="btn btn-small btn-secondary"
+                id="clearEventFilterBtn"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Event ID</th>
+                  <th>Device</th>
+                  <th>Type</th>
+                  <th>Occurred At</th>
+                  <th>Status / Flags</th>
+                  <th>Payload</th>
+                </tr>
+              </thead>
+              <tbody id="eventsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- INCIDENTS TAB -->
+      <section id="tab-incidents" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Incidents</h2>
+            <div class="inline-controls">
+              <select id="incidentStateFilter">
+                <option value="">All States</option>
+                <option value="OPEN">OPEN</option>
+                <option value="ACKNOWLEDGED">ACKNOWLEDGED</option>
+                <option value="RESOLVED">RESOLVED</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Severity</th>
+                  <th>State</th>
+                  <th>Device</th>
+                  <th>Title</th>
+                  <th>Occurrences</th>
+                  <th>Last Triggered</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="incidentsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- RULES TAB -->
+      <section id="tab-rules" class="tab-panel">
+        <div class="grid-rules">
+          <div class="card">
+            <div class="card-header">
+              <h2>Configured Rules</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Condition</th>
+                    <th>Severity</th>
+                    <th>Enabled</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="rulesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Create Rule</h2>
+            </div>
+            <form id="createRuleForm" class="form-stack">
+              <label
+                >Name
+                <input name="name" required placeholder="High Pressure Alert"
+              /></label>
+              <label
+                >Rule Type
+                <select name="ruleType" id="ruleTypeSelect">
+                  <option value="THRESHOLD">THRESHOLD</option>
+                  <option value="EVENT_TYPE">EVENT_TYPE</option>
+                  <option value="HEARTBEAT_TIMEOUT">HEARTBEAT_TIMEOUT</option>
+                </select>
+              </label>
+              <label
+                >Severity
+                <select name="severity">
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="WARNING" selected>WARNING</option>
+                  <option value="INFO">INFO</option>
+                </select>
+              </label>
+              <label
+                >Event Type (optional for THRESHOLD)
+                <input name="eventType" placeholder="TEMPERATURE_READING" />
+              </label>
+              <label
+                >Target Device ID (blank = all devices)
+                <input name="targetDeviceId" placeholder="dev-blr-01" />
+              </label>
+              <div id="thresholdFields">
+                <label
+                  >Payload Field <input name="payloadField" value="temperature"
+                /></label>
+                <div class="grid-two-tight">
+                  <label
+                    >Operator
+                    <select name="operator">
+                      <option value="GT">GT (&gt;)</option>
+                      <option value="GTE">GTE (&gt;=)</option>
+                      <option value="LT">LT (&lt;)</option>
+                      <option value="LTE">LTE (&lt;=)</option>
+                      <option value="EQ">EQ (=)</option>
+                    </select>
+                  </label>
+                  <label
+                    >Threshold
+                    <input
+                      name="thresholdValue"
+                      type="number"
+                      step="any"
+                      value="75"
+                  /></label>
+                </div>
+              </div>
+              <div id="timeoutFields" class="hidden">
+                <label
+                  >Timeout Seconds
+                  <input name="timeoutSeconds" type="number" min="5" value="45"
+                /></label>
+              </div>
+              <div class="grid-two-tight">
+                <label
+                  >Cooldown (s)
+                  <input
+                    name="cooldownSeconds"
+                    type="number"
+                    min="0"
+                    value="60"
+                /></label>
+                <label
+                  >Notify Channel
+                  <input name="notifyChannel" value="ops-oncall"
+                /></label>
+              </div>
+              <button type="submit" class="btn btn-primary">Create Rule</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- RULE INVESTIGATION TAB -->
+      <section id="tab-evaluations" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Rule Evaluation Audit Log</h2>
+            <div class="inline-controls">
+              <input
+                type="text"
+                id="evalDeviceFilter"
+                placeholder="Filter deviceId..."
+              />
+              <input
+                type="text"
+                id="evalEventFilter"
+                placeholder="Filter eventId..."
+              />
+              <button
+                class="btn btn-small btn-secondary"
+                id="applyEvalFilterBtn"
+              >
+                Filter
+              </button>
+            </div>
+          </div>
+          <p class="hint">
+            Inspect exactly why an incident was created, deduplicated, skipped
+            due to cooldown, or not triggered.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Rule</th>
+                  <th>Device</th>
+                  <th>Event ID</th>
+                  <th>Outcome</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody id="evaluationsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- NOTIFICATIONS OUTBOX TAB -->
+      <section id="tab-notifications" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Notification Outbox</h2>
+            <div class="inline-controls">
+              <span id="outageBadge" class="badge badge-online"
+                >PROVIDER HEALTHY</span
+              >
+              <button class="btn btn-small btn-secondary" id="toggleOutageBtn">
+                Simulate Outage
+              </button>
+            </div>
+          </div>
+          <p class="hint">
+            Notifications are persisted transactionally with incident creation.
+            Outages trigger exponential backoff retries without losing alerts.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Incident</th>
+                  <th>Channel</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Last Error</th>
+                  <th>Next Retry / Sent</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="notificationsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- INCIDENT DETAIL MODAL -->
+    <div id="incidentModal" class="modal hidden">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 id="modalTitle">Incident Details</h2>
+          <button class="btn btn-small btn-secondary" id="closeModalBtn">
+            Close
+          </button>
+        </div>
+        <div id="modalBody"></div>
+      </div>
+    </div>
+
+    <!-- TEST EVENT MODAL -->
+    <div id="injectModal" class="modal hidden">
+      <div class="modal-content modal-small">
+        <div class="modal-header">
+          <h2>Send Test Event</h2>
+          <button class="btn btn-small btn-secondary" id="closeInjectModalBtn">
+            Close
+          </button>
+        </div>
+        <form id="injectEventForm" class="form-stack">
+          <label
+            >Device ID <input name="deviceId" value="dev-blr-01" required
+          /></label>
+          <label
+            >Event Type
+            <select name="type">
+              <option value="TEMPERATURE_READING">TEMPERATURE_READING</option>
+              <option value="HEARTBEAT">HEARTBEAT</option>
+              <option value="CRITICAL_ERROR">CRITICAL_ERROR</option>
+            </select>
+          </label>
+          <label
+            >Temperature (°C)
+            <input name="temperature" type="number" step="0.1" value="88.5"
+          /></label>
+          <label class="checkbox-row"
+            ><input type="checkbox" name="delayed" /> Send delayed timestamp
+            (-120s, out-of-order test)</label
+          >
+          <label class="checkbox-row"
+            ><input type="checkbox" name="simulateFailure" /> Simulate
+            downstream processing failure (DLQ test)</label
+          >
+          <button type="submit" class="btn btn-primary">Send Event</button>
+          <div id="injectResult" class="muted"></div>
+        </form>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

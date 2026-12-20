@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ops-postgres
+    environment:
+      POSTGRES_DB: opsplatform
+      POSTGRES_USER: ops
+      POSTGRES_PASSWORD: ops_secret_change_me
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ops -d opsplatform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ops-platform:
+    build:
+      context: .
+      target: ops-platform
+    container_name: ops-platform
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/opsplatform
+      SPRING_DATASOURCE_USERNAME: ops
+      SPRING_DATASOURCE_PASSWORD: ops_secret_change_me
+      OPS_HEARTBEAT_DEFAULT_TIMEOUT_SECONDS: 45
+      OPS_INGESTION_RATE_LIMIT_PER_SECOND: 250
+      OPS_INGESTION_MAX_BURST: 500
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  device-simulator:
+    build:
+      context: .
+      target: device-simulator
+    container_name: ops-device-simulator
+    depends_on:
+      - ops-platform
+    environment:
+      PLATFORM_BASE_URL: http://ops-platform:8080
+      SIM_DEVICE_COUNT: 4
+      SIM_INTERVAL_MS: 3000
+      SIM_BUFFER_DIR: /app/buffers
+      SIM_OUTAGE_EVERY_TICKS: 12
+      SIM_OUTAGE_TICKS: 4
+      SIM_SPIKE_EVERY_TICKS: 8
+    restart: unless-stopped
+    profiles:
+      - simulator
+
+volumes:
+  pgdata:
