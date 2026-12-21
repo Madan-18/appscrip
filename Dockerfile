@@ -26,6 +26,6 @@ COPY --from=build /workspace/ops-platform/target/ops-platform-*.jar app.jar
 RUN mkdir -p /app/data && chown -R ops:ops /app
 USER ops
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
-  CMD wget -qO- http://localhost:${PORT:-8080}/actuator/health || exit 1
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+  CMD wget -qO- http://localhost:${PORT:-8080}/actuator/health/liveness || exit 1
+ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=50.0", "-XX:MaxMetaspaceSize=128m", "-Xss256k", "-XX:+UseSerialGC", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
