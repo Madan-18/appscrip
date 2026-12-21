@@ -12,7 +12,10 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -87,9 +90,29 @@ public class GlobalExceptionHandler {
                 .body(body);
     }
 
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleNoStaticResource(
+            NoResourceFoundException ex, HttpServletRequest request) {
+        log.debug("Static resource not found on {} {}", request.getMethod(), request.getRequestURI());
+        return buildResponse(HttpStatus.NOT_FOUND, "Not found",
+                "Resource not found: " + request.getRequestURI(),
+                request.getRequestURI(), List.of());
+    }
+
+    @ExceptionHandler({AsyncRequestNotUsableException.class, IOException.class})
+    public void handleClientDisconnect(Exception ex, HttpServletRequest request) {
+        log.debug("Client disconnected on {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(
             Exception ex, HttpServletRequest request) {
+        String accept = request.getHeader(HttpHeaders.ACCEPT);
+        if ((accept != null && accept.contains("text/event-stream"))
+                || request.getRequestURI().endsWith("/stream")) {
+            log.debug("SSE stream error on {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+            return null;
+        }
         log.error("Unhandled error on {} {}", request.getMethod(), request.getRequestURI(), ex);
         return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error",
                 "An unexpected error occurred while processing the request",
