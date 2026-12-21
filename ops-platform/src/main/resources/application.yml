@@ -10,6 +10,8 @@ server:
 spring:
   application:
     name: realtime-ops-platform
+  jmx:
+    enabled: false
   lifecycle:
     timeout-per-shutdown-phase: 15s
   datasource:
@@ -20,6 +22,9 @@ spring:
     hikari:
       maximum-pool-size: 5
       minimum-idle: 1
+      connection-timeout: 60000
+      idle-timeout: 60000
+      max-lifetime: 300000
   jpa:
     open-in-view: false
     hibernate:
